@@ -1,0 +1,71 @@
+# pyvisa-sim definition of the virtual bench.
+# SIM:* commands are not real SCPI: they are the back door through which the DUT
+# model (src/bench.py) presents its terminal voltages/currents to the instruments.
+spec: "1.1"
+
+devices:
+  power_supply:
+    eom:
+      TCPIP INSTR: {q: "\n", r: "\n"}
+    error: &errors
+      error_queue:
+        - q: "SYST:ERR?"
+          default: '0,"No error"'
+          command_error: '-100,"Command error"'
+    dialogues:
+      - {q: "*IDN?", r: "VIRTUAL,PSU-3005,SN0001,1.0"}
+      - {q: "*OPC?", r: "1"}
+    properties:
+      voltage:
+        default: 0.0
+        getter: {q: "VOLT?", r: "{:.4f}"}
+        setter: {q: "VOLT {:f}"}
+        specs: {min: 0, max: 30, type: float}
+      current_limit:
+        default: 1.0
+        getter: {q: "CURR?", r: "{:.4f}"}
+        setter: {q: "CURR {:f}"}
+        specs: {min: 0, max: 5, type: float}
+      output:
+        default: "OFF"
+        getter: {q: "OUTP?", r: "{}"}
+        setter: {q: "OUTP {}"}
+        specs: {valid: ["ON", "OFF"], type: str}
+      measured_voltage:
+        default: 0.0
+        getter: {q: "MEAS:VOLT?", r: "{:.6f}"}
+        setter: {q: "SIM:VOLT {:f}"}
+        specs: {min: 0, max: 30, type: float}
+      measured_current:
+        default: 0.0
+        getter: {q: "MEAS:CURR?", r: "{:.6f}"}
+        setter: {q: "SIM:CURR {:f}"}
+        specs: {min: 0, max: 5, type: float}
+
+  oscilloscope:
+    eom:
+      TCPIP INSTR: {q: "\n", r: "\n"}
+    error: *errors
+    dialogues:
+      - {q: "*IDN?", r: "VIRTUAL,DSO-1104,SN0002,1.0"}
+      - {q: "*OPC?", r: "1"}
+    properties:
+      timebase:
+        default: 1.0e-6
+        getter: {q: "TIM:SCAL?", r: "{:.9f}"}
+        setter: {q: "TIM:SCAL {:f}"}
+        specs: {min: 1.0e-9, max: 10, type: float}
+      vavg:
+        default: 0.0
+        getter: {q: "MEAS:VAVG?", r: "{:.6f}"}
+        setter: {q: "SIM:VAVG {:f}"}
+        specs: {min: -40, max: 40, type: float}
+      vpp:
+        default: 0.0
+        getter: {q: "MEAS:VPP?", r: "{:.6f}"}
+        setter: {q: "SIM:VPP {:f}"}
+        specs: {min: 0, max: 80, type: float}
+
+resources:
+  "TCPIP0::192.168.0.10::inst0::INSTR": {device: power_supply}
+  "TCPIP0::192.168.0.11::inst0::INSTR": {device: oscilloscope}

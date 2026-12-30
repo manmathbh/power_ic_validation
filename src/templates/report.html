@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ config.device.name }} validation report</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; color: #191919; background: #fff; max-width: 980px; margin: 0 auto; padding: 32px 20px; }
+  h1 { font-size: 26px; margin: 0; }
+  h2 { font-size: 18px; margin: 40px 0 10px; border-bottom: 1px solid #ccc; padding-bottom: 4px; }
+  p { max-width: 70ch; }
+  .muted { color: #666; }
+  .headline { font-size: 20px; margin: 20px 0 0; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 5px 10px 5px 0; border-bottom: 1px solid #e6e6e6; vertical-align: top; }
+  th { color: #666; font-weight: 600; }
+  .num { text-align: right; padding-right: 18px; white-space: nowrap; }
+  .PASS { color: #00701a; } .FAIL, .ERROR { color: #c62828; font-weight: 700; }
+  img { width: 100%; max-width: 760px; display: block; margin: 12px 0 24px; }
+  @media print { h2 { break-after: avoid; } tr, img { break-inside: avoid; } }
+</style>
+</head>
+<body>
+{% macro status(s) %}<span class="{{ s }}">{{ s }}</span>{% endmacro %}
+<h1>{{ config.device.name }} validation report</h1>
+<p class="muted">{{ config.device.description }}<br>Generated {{ generated }} with {{ backend }}. All data is simulated.</p>
+
+<p class="headline"><strong>{{ summary.counts.PASS }} of {{ summary.total }}</strong> PVT corners pass ({{ "%.1f"|format(summary.pass_rate) }} %).
+{{ summary.counts.FAIL }} fail{% if summary.counts.ERROR %}, {{ summary.counts.ERROR }} did not simulate{% endif %}.
+Monte Carlo: {{ mc_passed }} of {{ monte_carlo|length }} trials pass.</p>
+
+<h2>Worst-case corners</h2>
+<div class="scroll"><table>
+<tr><th>Parameter</th><th>Limit</th><th class="num">Worst value</th><th class="num">Margin</th><th>Corner</th><th>Result</th></tr>
+{% for w in summary.worst %}<tr><td>{{ w.limit.label }}</td><td>{{ w.limit }}</td>
+<td class="num">{{ "%.3f"|format(w.value) }} {{ w.limit.unit }}</td><td class="num">{{ "%+.3f"|format(w.margin) }}</td>
+<td>VIN={{ w.row.vin }} V, RLOAD={{ w.row.rload }} Ω, {{ w.row.temp_c }} °C</td>
+<td>{{ status("PASS" if w.margin >= 0 else "FAIL") }}</td></tr>
+{% endfor %}</table></div>
+
+<h2>Line and load regulation</h2>
+<p>Spread of VOUT (max − min) as a percentage of its mean. Line regulation sweeps VIN at fixed load; load regulation sweeps RLOAD at fixed VIN.</p>
+<div class="scroll"><table>
+<tr><th>Parameter</th><th>Temperature</th><th>Condition</th><th>Limit</th><th class="num">Value</th><th>Result</th></tr>
+{% for r in regulation %}<tr><td>{{ regulation_limits[r.metric].label }}</td><td>{{ r.temp_c }} °C</td><td>{{ r.condition }}</td>
+<td>{{ regulation_limits[r.metric] }}</td><td class="num">{% if r.value is not none %}{{ "%.4f"|format(r.value) }} %{% endif %}</td><td>{{ status(r.status) }}</td></tr>
+{% endfor %}</table></div>
+
+<h2>Characteristic curves</h2>
+{% for p in plots %}<img alt="{{ p.alt }}" src="data:image/png;base64,{{ p.data }}">
+{% endfor %}
+
+<h2>Monte Carlo statistics</h2>
+<p>{{ monte_carlo|length }} trials, ±{{ "%g"|format(config.monte_carlo.tolerance * 100) }} % {{ config.monte_carlo.distribution }} tolerance on L, C and R_ON at the nominal operating point (seed {{ config.monte_carlo.seed }}).</p>
+<div class="scroll"><table>
+<tr><th>Parameter</th><th>Limit</th><th class="num">Mean</th><th class="num">Std dev</th><th class="num">Min</th><th class="num">Max</th></tr>
+{% for s in mc_stats %}<tr><td>{{ s.limit.label }}</td><td>{{ s.limit }}</td>{% for k in ("mean", "std", "min", "max") %}<td class="num">{{ "%.4f"|format(s[k]) }}</td>{% endfor %}</tr>
+{% endfor %}</table></div>
+
+<h2>Virtual bench sweep</h2>
+<p>Measured over SCPI from simulated instruments at 25 °C. The instruments are fed SPICE results plus noise, so agreement confirms the instrument path and not the converter model.</p>
+<div class="scroll"><table>
+<tr><th class="num">VIN (V)</th><th class="num">RLOAD (Ω)</th><th class="num">VOUT (V)</th><th class="num">SPICE VOUT (V)</th><th class="num">Ripple (mV)</th><th class="num">Efficiency (%)</th><th class="num">SPICE eff. (%)</th><th>Result</th></tr>
+{% for r in bench %}<tr><td class="num">{{ r.vin }}</td><td class="num">{{ r.rload }}</td><td class="num">{{ "%.4f"|format(r.vout_avg_v) }}</td><td class="num">{{ "%.4f"|format(r.spice_vout_avg_v) }}</td><td class="num">{{ "%.2f"|format(r.vout_ripple_mv) }}</td><td class="num">{{ "%.2f"|format(r.efficiency_pct) }}</td><td class="num">{{ "%.2f"|format(r.spice_efficiency_pct) }}</td><td>{{ status(r.status) }}</td></tr>
+{% endfor %}</table></div>
+
+<h2>All PVT corners</h2>
+<div class="scroll"><table>
+<tr><th class="num">VIN (V)</th><th class="num">RLOAD (Ω)</th><th class="num">Temp (°C)</th><th class="num">VOUT (V)</th><th class="num">Ripple (mV)</th><th class="num">Efficiency (%)</th><th>Result</th><th>Violations</th></tr>
+{% for r in pvt %}<tr><td class="num">{{ r.vin }}</td><td class="num">{{ r.rload }}</td><td class="num">{{ r.temp_c }}</td>
+{% if r.status == "ERROR" %}<td></td><td></td><td></td>{% else %}<td class="num">{{ "%.4f"|format(r.vout_avg_v) }}</td><td class="num">{{ "%.2f"|format(r.vout_ripple_mv) }}</td><td class="num">{{ "%.2f"|format(r.efficiency_pct) }}</td>{% endif %}
+<td>{{ status(r.status) }}</td><td>{{ r.violations }}</td></tr>
+{% endfor %}</table></div>
+</body>
+</html>

@@ -1,0 +1,49 @@
+# Validation plan and datasheet limits.
+# Limits are illustrative (this is not a real part number); edit freely.
+
+device:
+  name: "BUCK-12V5V-2A"
+  description: "12 V to 5 V, 2 A synchronous buck converter, 500 kHz voltage mode"
+
+simulation:
+  timeout_s: 60
+  # VOUT averaged over [250,300] us must match [300,400] us within this, or the
+  # point is reported as a simulation ERROR instead of being judged on bad data.
+  settle_tolerance_v: 0.002
+
+nominal: {vin: 12, rload: 5, temp_c: 25, l: 10.0e-6, c: 47.0e-6, r_on: 0.060}
+
+pvt:
+  vin: [10, 12, 14]
+  rload: [2.5, 5, 10, 20, 50]
+  temp_c: [-40, 25, 85, 125]
+
+monte_carlo:
+  trials: 30
+  seed: 20240
+  tolerance: 0.05          # +/-5 %
+  distribution: uniform    # uniform | gaussian (tolerance = 3 sigma, clipped)
+  parameters: [l, c, r_on]
+
+# Applied to every PVT corner.
+limits:
+  vout_avg_v:    {min: 4.95, max: 5.05, unit: V,  label: "Output voltage"}
+  vout_ripple_mv: {max: 18.0,           unit: mV, label: "Output ripple (p-p)"}
+  efficiency_pct: {min: 85.0,           unit: "%", label: "Efficiency"}
+
+# Applied to each (temperature, load) or (temperature, VIN) group.
+regulation_limits:
+  line_regulation_pct: {max: 0.10, unit: "%", label: "Line regulation"}
+  load_regulation_pct: {max: 0.50, unit: "%", label: "Load regulation"}
+
+# Tighter typical-condition limit for Monte Carlo; other metrics use `limits`.
+monte_carlo_limits:
+  efficiency_pct: {min: 95.0, unit: "%", label: "Efficiency at nominal"}
+
+bench:
+  vin: [10, 12, 14]
+  rload: [2.5, 5, 10]
+  current_limit_a: 3.0
+  seed: 7
+  # 1-sigma errors applied to the simulated instruments' readings.
+  noise: {vavg_v: 0.002, vpp_v: 0.0003, iin_rel: 0.001}

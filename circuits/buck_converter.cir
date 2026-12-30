@@ -1,0 +1,106 @@
+* 12V-to-5V synchronous buck converter, voltage-mode control (500 kHz, 2 A)
+*
+* Portable between ngspice and LTspice. The runner rewrites the ".param NAME=value"
+* lines in the CONFIGURABLE section and the ".temp" card; everything else is derived.
+*
+* Modelling notes
+*  - R_ON has a silicon-like positive tempco; body diodes follow .temp natively.
+*  - COUT ESR rises and capacitance falls when cold (polymer/hybrid capacitor).
+*  - VREF has a bandgap-style parabolic drift.
+*  - Gate-charge, quiescent and V-I overlap losses are lumped into B_LOSS because
+*    the ideal switches used here do not dissipate them on their own.
+
+* ---------------- CONFIGURABLE (overridden by src/runner.py) ----------------
+.param VIN=12
+.param RLOAD=5
+.param TEMP_C=25
+.param L=10u
+.param C=47u
+.param R_ON=60m
+.temp 25
+
+* ---------------- Fixed design values ----------------
+.param VOUT_NOM=5
+.param FSW=500k
+.param TSW={1/FSW}
+.param VREF25=0.8
+.param DCR25=30m
+.param ESR25=12m
+.param RTRACE=8m
+.param TSTOP=400u
+.param TMEAS=300u
+
+* ---------------- Temperature-dependent values ----------------
+.param DT={TEMP_C-25}
+.param RON_T={R_ON*(1+4.5m*DT)}
+.param DCR_T={DCR25*(1+3.9m*DT)}
+.param ESR_T={ESR25*exp(-DT/75)}
+.param C_T={C*(1+0.8m*DT)}
+.param VREF_T={VREF25*(1-0.5u*DT*DT)}
+
+* ---------------- Input supply and current sense ----------------
+VSUP vsup 0 {VIN}
+VISNS vsup vin 0
+
+* ---------------- Power stage ----------------
+SHS vin sw gd 0 SWPWR
+SLS sw 0 gdn 0 SWPWR
+DHS sw vin DBODY
+DLS 0 sw DBODY
+CSW sw 0 200p
+L1 sw lx {L} ic={VOUT_NOM/RLOAD-0.3}
+RDCR lx vsns {DCR_T}
+RESR vsns cx {ESR_T}
+COUT cx 0 {C_T} ic={VOUT_NOM}
+* PCB trace between the regulation point and the load
+RTRC vsns vout {RTRACE}
+VOSNS vout vload 0
+RL vload 0 {RLOAD}
+
+.model SWPWR SW(Ron={RON_T} Roff=10meg Vt=0.7 Vh=0.01)
+.model DBODY D(Is=1n N=1.1 Rs=20m Cjo=50p)
+
+* ---------------- Lumped IC losses: Iq + Qg*fsw + overlap ----------------
+.param IQ=1.5m
+.param QG=8n
+.param TOVL=20n
+B_LOSS vin 0 I=IQ+QG*FSW+0.5*abs(I(VOSNS))*TOVL*FSW
+
+* ---------------- Type-III error amplifier (fc ~ 40 kHz) ----------------
+VREF ref 0 {VREF_T}
+RFB1 vsns fb 10k
+RFB2 fb 0 {10k*VREF25/(VOUT_NOM-VREF25)}
+RZ3 vsns z3 200
+CZ3 z3 fb 2.2n ic={VOUT_NOM-VREF25}
+RZ2 fb z2 5.1k
+CZ2 z2 ctrl 7.8n ic={VREF25-0.1*VOUT_NOM}
+CP2 fb ctrl 125p ic={VREF25-0.1*VOUT_NOM}
+* 60 dB DC gain, 10 MHz GBW
+GEA 0 ea ref fb 1m
+REA ea 0 1meg
+CEA ea 0 15.9p ic={0.1*VOUT_NOM}
+EBUF ctrl 0 ea 0 1
+
+* ---------------- PWM with input feed-forward, RC dead-time ----------------
+VRAMP ramp 0 PULSE(0 {0.1*VIN} 0 {TSW-20n} 10n 10n {TSW})
+BPWM pwm 0 V=0.5*(1+tanh(200*(V(ctrl)-V(ramp))))
+RDT pwm gd 1k
+CDT gd 0 20p ic=0
+BGDN gdn 0 V=1-V(gd)
+
+* ---------------- Instantaneous power probes ----------------
+BPIN pin_i 0 V=V(vin)*I(VISNS)
+BPOUT pout_i 0 V=V(vload)*I(VOSNS)
+
+* Tight step and reltol: at 5n/1e-3, switching-edge jitter adds up to 2 mV of false ripple
+.options reltol=1e-4
+.tran 2n {TSTOP} 0 2n uic
+
+.meas tran VOUT_AVG AVG v(vload) from={TMEAS} to={TSTOP}
+.meas tran VOUT_RIPPLE PP v(vload) from={TMEAS} to={TSTOP}
+.meas tran PIN AVG v(pin_i) from={TMEAS} to={TSTOP}
+.meas tran POUT AVG v(pout_i) from={TMEAS} to={TSTOP}
+.meas tran EFFICIENCY param='100*POUT/PIN'
+* Steady-state check: average over the preceding window should match VOUT_AVG
+.meas tran VOUT_PRE AVG v(vload) from={TMEAS-50u} to={TMEAS}
+.end

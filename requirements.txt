@@ -1,0 +1,7 @@
+numpy>=1.26
+matplotlib>=3.8
+PyYAML>=6.0
+Jinja2>=3.1
+PyVISA>=1.14
+PyVISA-sim>=0.6
+pytest>=8.0
